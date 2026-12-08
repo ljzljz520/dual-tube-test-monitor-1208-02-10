@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>双试验管并行记录台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>双试验管并行记录台</h1>
+    <div class="controls">
+      <button id="btn-replay">重放一对（半尾标暂停）</button>
+      <button id="btn-replay-swap">重放一对（反向收尾）</button>
+      <button id="btn-reset" class="danger">清空复位</button>
+      <span id="conn" class="conn">连接中…</span>
+    </div>
+  </header>
+
+  <main class="board">
+    <section class="tube-panel" id="panel-A">
+      <div class="tube-head">
+        <h2>试验管 A</h2>
+        <span class="badge" id="phase-A">待机</span>
+      </div>
+      <dl class="metrics">
+        <div><dt>当前序号</dt><dd id="seq-A">—</dd></div>
+        <div><dt>已完工计数</dt><dd id="count-A">0</dd></div>
+        <div><dt>尾标进度</dt><dd id="tail-A">0 / 4</dd></div>
+      </dl>
+      <canvas id="curve-A" width="560" height="220"></canvas>
+      <div class="status-line" id="status-A">等待字节流…</div>
+      <div class="records">
+        <h3>已结束试验记录</h3>
+        <ul id="records-A" class="record-list"></ul>
+      </div>
+    </section>
+
+    <section class="tube-panel" id="panel-B">
+      <div class="tube-head">
+        <h2>试验管 B</h2>
+        <span class="badge" id="phase-B">待机</span>
+      </div>
+      <dl class="metrics">
+        <div><dt>当前序号</dt><dd id="seq-B">—</dd></div>
+        <div><dt>已完工计数</dt><dd id="count-B">0</dd></div>
+        <div><dt>尾标进度</dt><dd id="tail-B">0 / 4</dd></div>
+      </dl>
+      <canvas id="curve-B" width="560" height="220"></canvas>
+      <div class="status-line" id="status-B">等待字节流…</div>
+      <div class="records">
+        <h3>已结束试验记录</h3>
+        <ul id="records-B" class="record-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-title">完工记录</h3>
+        <button id="modal-close">×</button>
+      </div>
+      <div id="modal-body"></div>
+      <canvas id="modal-curve" width="640" height="260"></canvas>
+      <table class="peak-table" id="peak-table"></table>
+    </div>
+  </div>
+
+  <footer class="logbar">
+    <div id="log"></div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "twin-tube-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "双试验管并行记录台：逐字节交错输入、双线程复现、完工记录签结",
+  "scripts": {
+    "start": "node src/server.js",
+    "tapes": "node src/generator.js --write",
+    "bench": "node src/benchmark.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
