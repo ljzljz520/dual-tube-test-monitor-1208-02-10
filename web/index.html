@@ -55,6 +55,47 @@
     </section>
   </main>
 
+  <section class="qc-board" id="qc-board">
+    <div class="qc-head">
+      <div class="qc-title">
+        <h2>质检抽查助手</h2>
+        <span class="qc-sub">从已结束试验中提出破裂峰候选 · 点候选回看曲线 · 勾选或拒签 · 仅勾选项签发抽查单</span>
+      </div>
+      <div class="controls">
+        <button id="btn-qc-scenario" class="qc-primary">实放 100 条带验收</button>
+        <button id="btn-qc-issue">签发抽查单（仅勾选项）</button>
+        <button id="btn-qc-reopen">重开代办</button>
+        <button id="btn-qc-refresh">刷新</button>
+      </div>
+    </div>
+    <div class="qc-stats" id="qc-stats"></div>
+    <div class="qc-checkpoint hidden" id="qc-checkpoint"></div>
+    <div class="qc-cols">
+      <div class="qc-panel">
+        <h3>候选破裂峰 <span class="qc-count" id="qc-cand-count"></span></h3>
+        <div class="qc-table-wrap">
+          <table class="qc-table">
+            <thead>
+              <tr>
+                <th>候选</th>
+                <th>管/序号</th>
+                <th>破裂峰</th>
+                <th>鲁棒z</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="qc-candidate-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="qc-panel">
+        <h3>抽查单 <span class="qc-count" id="qc-order-count"></span></h3>
+        <ul class="qc-order-list" id="qc-order-list"></ul>
+      </div>
+    </div>
+  </section>
+
   <div id="modal" class="modal hidden">
     <div class="modal-box">
       <div class="modal-head">
@@ -64,6 +105,7 @@
       <div id="modal-body"></div>
       <canvas id="modal-curve" width="640" height="260"></canvas>
       <table class="peak-table" id="peak-table"></table>
+      <div class="modal-actions" id="modal-actions"></div>
     </div>
   </div>
 
@@ -72,5 +114,6 @@
   </footer>
 
   <script src="/app.js"></script>
+  <script src="/qc.js"></script>
 </body>
 </html>

@@ -8,6 +8,8 @@
     "start": "node src/server.js",
     "tapes": "node src/generator.js --write",
     "bench": "node src/benchmark.js",
+    "qc:accept": "node src/qc/acceptance.js",
+    "qc:bench": "node src/qc-bench.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {

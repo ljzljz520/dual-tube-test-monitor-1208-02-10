@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { makePair, TUBE_BASE_SEQ } from './generator.js';
 import { TAIL_MARK, TAIL_HALF, PEAK_COUNT } from './protocol.js';
+import { QcAssistant } from './qc/assistant.js';
+import { buildQcScenario } from './qc/scenario.js';
+import { runQcScenario } from './qc/runner.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -22,6 +25,13 @@ const sseClients = new Set();
 let replayRunning = false;
 let replayHold = null; // { tube, until }
 
+// 质检抽查助手：只消费 worker 签结的完工记录，提出破裂峰候选并管理勾选/拒签/抽查单
+const qc = new QcAssistant();
+qc.on('candidate', (candidate) => broadcast({ type: 'qc-candidate', candidate: qc.toCandidateDTO(candidate) }));
+qc.on('decision', (e) => broadcast({ type: 'qc-decision', ...e }));
+qc.on('order', (order) => broadcast({ type: 'qc-order', order: qc.toOrderDTO(order) }));
+qc.on('reopen', (e) => broadcast({ type: 'qc-reopen', ...e }));
+
 function broadcast(event) {
   const line = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of sseClients) res.write(line);
@@ -31,6 +41,10 @@ for (const w of Object.values(workers)) {
   w.on('message', (m) => {
     if (m.type === 'progress' || m.type === 'sealed' || m.type === 'error') {
       broadcast(m);
+    }
+    if (m.type === 'sealed') {
+      // 管别在签结信封上；助手只认完工记录，半尾标暂读不会进入这里
+      qc.ingestRecord(m.record, { tube: m.tube });
     }
   });
 }
@@ -76,6 +90,15 @@ function readJson(req) {
   });
 }
 
+async function waitUntil(predicate, timeoutMs = 10_000, intervalMs = 15) {
+  const t0 = Date.now();
+  while (!predicate()) {
+    if (Date.now() - t0 > timeoutMs) return false;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return true;
+}
+
 async function handleApi(req, res, url) {
   const route = url.pathname;
 
@@ -110,10 +133,124 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && route === '/api/reset') {
     await Promise.all(['A', 'B'].map((tube) => workerRequest(tube, { type: 'reset' })));
+    qc.reset();
     replayRunning = false;
     replayHold = null;
     broadcast({ type: 'reset-done' });
+    broadcast({ type: 'qc-reset' });
     res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    return;
+  }
+
+  // ---------- 质检抽查助手 ----------
+  if (req.method === 'GET' && route === '/api/qc/state') {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(qc.snapshotDTO()));
+    return;
+  }
+
+  if (req.method === 'GET' && route === '/api/qc/candidate') {
+    const id = url.searchParams.get('id') ?? '';
+    const candidate = qc.getCandidate(id);
+    if (!candidate) {
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"candidate not found"}');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify(qc.toCandidateDTO(candidate, { withPeaks: true })));
+    return;
+  }
+
+  if (req.method === 'GET' && route === '/api/qc/order') {
+    const id = url.searchParams.get('id') ?? '';
+    const order = qc.getOrder(id);
+    if (!order) {
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"order not found"}');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify(qc.toOrderDTO(order, { withPeaks: true })));
+    return;
+  }
+
+  if (req.method === 'POST' && route === '/api/qc/decide') {
+    const body = await readJson(req);
+    try {
+      const candidate = qc.decide(body.id, body.decision, { inspector: body.inspector ?? '质检员' });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, candidate }));
+    } catch (err) {
+      const status = err.code === 'QC_CANDIDATE_NOT_FOUND' ? 404 : 409;
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && route === '/api/qc/issue') {
+    const body = await readJson(req).catch(() => ({}));
+    const { orders, created } = qc.issueOrders({ issuedBy: body.issuedBy ?? '质检抽查助手' });
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      ok: true,
+      createdCount: created.length,
+      orders: orders.map((o) => qc.toOrderDTO(o)),
+    }));
+    return;
+  }
+
+  if (req.method === 'POST' && route === '/api/qc/reopen') {
+    const state = qc.reopenTodo();
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, state }));
+    return;
+  }
+
+  if (req.method === 'POST' && route === '/api/qc/scenario') {
+    if (replayRunning) {
+      res.writeHead(409, { 'content-type': 'application/json' }).end('{"error":"replay running"}');
+      return;
+    }
+    const body = await readJson(req).catch(() => ({}));
+    const holdMs = Number(body.holdMs ?? 120);
+
+    // 验收场景自带确定性 100 带口径：先清空两管与质检台账，避免与手动重放混杂
+    await Promise.all(['A', 'B'].map((tube) => workerRequest(tube, { type: 'reset' })));
+    qc.reset();
+    broadcast({ type: 'reset-done' }); // 同步清空既有管台记录列表
+    broadcast({ type: 'qc-reset' });
+    broadcast({ type: 'qc-scenario-start', total: 100, ruptureCount: 8 });
+
+    const scenario = buildQcScenario();
+    const runnerResult = await runQcScenario(scenario, {
+      feed: (tube, chunk) => send(tube, chunk),
+      probeRecord: async (tube, seq) => {
+        const r = await workerRequest(tube, { type: 'get-record', tube, seq });
+        return r.record;
+      },
+      probeSnapshot: async (tube) => {
+        const r = await workerRequest(tube, { type: 'snapshot' });
+        return r.state.snapshot;
+      },
+      candidateLookup: (id) => Boolean(qc.getCandidate(id)),
+      holdMs,
+      onCheckpoint: async ({ checkpoint }) => {
+        qc.lastCheckpoint = checkpoint;
+        broadcast({ type: 'qc-hold-checkpoint', checkpoint });
+      },
+    });
+
+    const settled = await waitUntil(
+      () => qc.stats().recordsIngested >= scenario.total,
+      10_000,
+    );
+    const state = qc.snapshotDTO();
+    const summary = {
+      ok: settled,
+      released: scenario.total,
+      eligible: scenario.ruptureTapes.length,
+      perTube: scenario.perTube,
+      checkpoint: runnerResult.checkpoint,
+      candidates: state.candidates.map((c) => ({ id: c.id, tube: c.tube, seq: c.seq, ruptureIndex: c.ruptureIndex })),
+      stats: state.stats,
+    };
+    broadcast({ type: 'qc-scenario-done', summary });
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(summary));
     return;
   }
 

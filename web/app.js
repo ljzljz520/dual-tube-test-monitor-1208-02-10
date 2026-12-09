@@ -32,8 +32,9 @@ function phaseLabel(snap) {
   return { text: snap.phase, cls: '' };
 }
 
-function drawCurve(ctx, peaks, ready, color) {
+function drawCurve(ctx, peaks, ready, color, opts = {}) {
   const { width: w, height: h } = ctx.canvas;
+  const markerIndex = Number.isInteger(opts.markerIndex) ? opts.markerIndex : -1;
   ctx.clearRect(0, 0, w, h);
   ctx.strokeStyle = '#1d2740';
   ctx.lineWidth = 1;
@@ -61,12 +62,13 @@ function drawCurve(ctx, peaks, ready, color) {
     max += 1;
   }
   const xStep = w / (peaks.length - 1);
+  const yOf = (v) => h - ((v - min) / (max - min)) * (h - 16) - 8;
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   peaks.forEach((v, i) => {
     const x = i * xStep;
-    const y = h - ((v - min) / (max - min)) * (h - 16) - 8;
+    const y = yOf(v);
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
@@ -75,11 +77,38 @@ function drawCurve(ctx, peaks, ready, color) {
   ctx.fillStyle = color;
   peaks.forEach((v, i) => {
     const x = i * xStep;
-    const y = h - ((v - min) / (max - min)) * (h - 16) - 8;
+    const y = yOf(v);
     ctx.beginPath();
     ctx.arc(x, y, 2.2, 0, Math.PI * 2);
     ctx.fill();
   });
+
+  // 破裂峰定位标记：红色虚线 + 加大红点
+  if (markerIndex >= 0 && markerIndex < peaks.length) {
+    const mx = markerIndex * xStep;
+    const my = yOf(peaks[markerIndex]);
+    ctx.save();
+    ctx.strokeStyle = '#ff4d5e';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(mx, 4);
+    ctx.lineTo(mx, h - 4);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,77,94,0.25)';
+    ctx.beginPath();
+    ctx.arc(mx, my, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff4d5e';
+    ctx.beginPath();
+    ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function renderTube(tube) {
@@ -136,6 +165,7 @@ async function openRecord(tube, seq) {
   const rec = data.record;
   if (!rec) return;
   $('modal').classList.remove('hidden');
+  $('modal-actions').innerHTML = '';
   $('modal-title').textContent = `管 ${tube} · 序号 ${rec.seq} 完工记录（${rec.count} 峰）`;
   $('modal-body').innerHTML =
     `<div style="font-size:12px;color:#9db0d4">签结时刻 ${new Date(rec.sealedAt).toLocaleString()} · ` +
@@ -209,6 +239,7 @@ es.onmessage = (ev) => {
   } else if (m.type === 'error') {
     log(`管 ${m.tube}: ${m.message}`, 'err');
   }
+  if (typeof window.onQcEvent === 'function') window.onQcEvent(m);
 };
 
 $('btn-replay').onclick = async () => {
